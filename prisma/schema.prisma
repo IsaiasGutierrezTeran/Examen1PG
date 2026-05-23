@@ -1,0 +1,297 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────────────────
+// ENUMS
+// ─────────────────────────────────────────
+
+enum Role {
+  ADMIN
+  ENCARGADO
+  ESTUDIANTE
+}
+
+enum TaskStatus {
+  PENDIENTE
+  EN_PROGRESO
+  COMPLETADO
+}
+
+enum TaskPriority {
+  BAJA
+  MEDIA
+  ALTA
+}
+
+enum AnnouncementCategory {
+  GENERAL
+  COMUNICADO
+  NOTICIA
+  EVENTO
+  AVISO
+}
+
+enum NotificationType {
+  TASK_ASSIGNED
+  TASK_DUE_SOON
+  TASK_COMPLETED
+  ANNOUNCEMENT_PUBLISHED
+  SYSTEM
+}
+
+enum PaymentMethod {
+  EFECTIVO
+  TARJETA
+  TRANSFERENCIA
+  MIXTO
+}
+
+enum CashRegisterStatus {
+  ABIERTA
+  CERRADA
+}
+
+// ─────────────────────────────────────────
+// USERS
+// ─────────────────────────────────────────
+
+model User {
+  id           String    @id @default(cuid())
+  name         String
+  email        String    @unique
+  username     String?   @unique
+  password     String
+  role         Role      @default(ESTUDIANTE)
+  refreshToken String?
+  isActive     Boolean   @default(true)
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  tasksCreated        Task[]         @relation("TaskCreator")
+  tasksAssigned       Task[]         @relation("TaskAssignee")
+  announcements       Announcement[]
+  notifications       Notification[]
+  uploads             Upload[]
+  cashRegistersOpened CashRegister[] @relation("CashRegisterOpened")
+  cashRegistersClosed CashRegister[] @relation("CashRegisterClosed")
+  sales               Sale[]
+
+  @@index([email])
+  @@index([username])
+  @@index([role])
+  @@index([deletedAt])
+  @@map("users")
+}
+
+// ─────────────────────────────────────────
+// TASKS
+// ─────────────────────────────────────────
+
+model Task {
+  id          String       @id @default(cuid())
+  title       String
+  description String?
+  status      TaskStatus   @default(PENDIENTE)
+  priority    TaskPriority @default(MEDIA)
+  dueDate     DateTime?
+  deletedAt   DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  createdById  String
+  createdBy    User    @relation("TaskCreator",  fields: [createdById],  references: [id])
+
+  assignedToId String?
+  assignedTo   User?   @relation("TaskAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+
+  notifications Notification[]
+
+  @@index([createdById])
+  @@index([assignedToId])
+  @@index([status])
+  @@index([priority])
+  @@index([dueDate])
+  @@index([deletedAt])
+  @@map("tasks")
+}
+
+// ─────────────────────────────────────────
+// ANNOUNCEMENTS
+// ─────────────────────────────────────────
+
+model Announcement {
+  id          String               @id @default(cuid())
+  title       String
+  content     String               @db.Text
+  excerpt     String?
+  imageUrl    String?
+  category    AnnouncementCategory @default(GENERAL)
+  isPublished Boolean              @default(false)
+  publishedAt DateTime?
+  deletedAt   DateTime?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  authorId String
+  author   User   @relation(fields: [authorId], references: [id])
+
+  uploads       Upload[]
+  notifications Notification[]
+
+  @@index([authorId])
+  @@index([category])
+  @@index([isPublished])
+  @@index([deletedAt])
+  @@map("announcements")
+}
+
+// ─────────────────────────────────────────
+// NOTIFICATIONS
+// ─────────────────────────────────────────
+
+model Notification {
+  id        String           @id @default(cuid())
+  title     String
+  message   String
+  type      NotificationType
+  isRead    Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  taskId String?
+  task   Task?   @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  announcementId String?
+  announcement   Announcement? @relation(fields: [announcementId], references: [id], onDelete: SetNull)
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
+
+// ─────────────────────────────────────────
+// UPLOADS
+// ─────────────────────────────────────────
+
+model Upload {
+  id           String   @id @default(cuid())
+  filename     String
+  originalName String
+  mimetype     String
+  size         Int
+  path         String
+  url          String?
+  createdAt    DateTime @default(now())
+
+  uploadedById String
+  uploadedBy   User   @relation(fields: [uploadedById], references: [id])
+
+  announcementId String?
+  announcement   Announcement? @relation(fields: [announcementId], references: [id], onDelete: SetNull)
+
+  @@index([uploadedById])
+  @@index([announcementId])
+  @@map("uploads")
+}
+
+// ─────────────────────────────────────────
+// PRODUCTS
+// ─────────────────────────────────────────
+
+model Product {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  price       Decimal   @db.Decimal(10, 2)
+  stock       Int       @default(0)
+  category    String?
+  imageUrl    String?
+  isActive    Boolean   @default(true)
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  saleItems SaleItem[]
+
+  @@index([isActive])
+  @@index([category])
+  @@index([deletedAt])
+  @@map("products")
+}
+
+// ─────────────────────────────────────────
+// CASH REGISTER
+// ─────────────────────────────────────────
+
+model CashRegister {
+  id            String             @id @default(cuid())
+  status        CashRegisterStatus @default(ABIERTA)
+  initialAmount Decimal            @default(0) @db.Decimal(10, 2)
+  totalSales    Decimal            @default(0) @db.Decimal(10, 2)
+  totalAmount   Decimal            @default(0) @db.Decimal(10, 2)
+  notes         String?
+  openedAt      DateTime           @default(now())
+  closedAt      DateTime?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  openedById String
+  openedBy   User   @relation("CashRegisterOpened", fields: [openedById], references: [id])
+
+  closedById String?
+  closedBy   User?  @relation("CashRegisterClosed", fields: [closedById], references: [id])
+
+  sales Sale[]
+
+  @@index([status])
+  @@index([openedById])
+  @@index([openedAt])
+  @@map("cash_registers")
+}
+
+model Sale {
+  id            String        @id @default(cuid())
+  paymentMethod PaymentMethod
+  totalAmount   Decimal       @db.Decimal(10, 2)
+  notes         String?
+  createdAt     DateTime      @default(now())
+
+  cashRegisterId String
+  cashRegister   CashRegister @relation(fields: [cashRegisterId], references: [id])
+
+  soldById String
+  soldBy   User   @relation(fields: [soldById], references: [id])
+
+  items SaleItem[]
+
+  @@index([cashRegisterId])
+  @@index([soldById])
+  @@index([createdAt])
+  @@map("sales")
+}
+
+model SaleItem {
+  id        String  @id @default(cuid())
+  quantity  Int
+  unitPrice Decimal @db.Decimal(10, 2)
+  subtotal  Decimal @db.Decimal(10, 2)
+
+  saleId String
+  sale   Sale   @relation(fields: [saleId], references: [id], onDelete: Cascade)
+
+  productId String
+  product   Product @relation(fields: [productId], references: [id])
+
+  @@index([saleId])
+  @@index([productId])
+  @@map("sale_items")
+}
